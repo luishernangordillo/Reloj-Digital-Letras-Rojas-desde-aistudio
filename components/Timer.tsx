@@ -15,11 +15,36 @@ const TimerInput = ({ value, onChange }: { value: string; onChange: (e: React.Ch
     />
 );
 
+// Componente de botón reutilizable
+const Button: React.FC<React.ButtonHTMLAttributes<HTMLButtonElement>> = ({ onClick, children, className, ...props }) => (
+    <button
+        type="button"
+        onClick={onClick}
+        className={`px-6 py-2 text-white font-semibold rounded-lg shadow-md focus:outline-none focus:ring-2 focus:ring-opacity-75 transition-all duration-200 ${className}`}
+        style={{ textShadow: '0 0 2px #fff' }}
+        {...props}>
+        {children}
+    </button>
+);
+
 const Timer: React.FC = () => {
     const [time, setTime] = useState({ h: '00', m: '00', s: '00' });
     const [timeLeft, setTimeLeft] = useState(0);
     const [status, setStatus] = useState<'idle' | 'running' | 'paused' | 'finished'>('idle');
     const intervalRef = useRef<number | null>(null);
+    const audioRef = useRef<HTMLAudioElement | null>(null);
+
+    // Inicializar el audio
+    useEffect(() => {
+        audioRef.current = new Audio('https://actions.google.com/sounds/v1/alarms/digital_watch_alarm_long.ogg');
+        audioRef.current.loop = true;
+        return () => {
+            if (audioRef.current) {
+                audioRef.current.pause();
+                audioRef.current = null;
+            }
+        };
+    }, []);
 
     // Efecto para manejar el intervalo del temporizador
     useEffect(() => {
@@ -44,20 +69,23 @@ const Timer: React.FC = () => {
         };
     }, [status]);
     
-    // Efecto para manejar el estado 'finished'
+    // Efecto para manejar la alarma cuando termina
     useEffect(() => {
         if (status === 'finished') {
-            const timeoutId = setTimeout(() => {
-                setStatus('idle');
-                setTime({ h: '00', m: '00', s: '00' });
-            }, 3000); // Reiniciar a 'idle' después de 3 segundos
-            return () => clearTimeout(timeoutId);
+            audioRef.current?.play().catch(err => console.log("Audio play failed:", err));
+        } else {
+            audioRef.current?.pause();
+            if (audioRef.current) audioRef.current.currentTime = 0;
         }
     }, [status]);
 
 
     const handleStart = () => {
-        const totalSeconds = parseInt(time.h) * 3600 + parseInt(time.m) * 60 + parseInt(time.s);
+        const h = parseInt(time.h, 10) || 0;
+        const m = parseInt(time.m, 10) || 0;
+        const s = parseInt(time.s, 10) || 0;
+        const totalSeconds = h * 3600 + m * 60 + s;
+        
         if (totalSeconds > 0) {
             setTimeLeft(totalSeconds);
             setStatus('running');
@@ -76,12 +104,14 @@ const Timer: React.FC = () => {
     
     const handleInputChange = (unit: 'h' | 'm' | 's', max: number) => (e: React.ChangeEvent<HTMLInputElement>) => {
         const rawValue = e.target.value.replace(/[^0-9]/g, '');
-        const value = parseInt(rawValue) || 0;
+        // Tomar los últimos 2 dígitos para evitar problemas con el maxLength y el padStart
+        const truncatedValue = rawValue.slice(-2);
+        const value = parseInt(truncatedValue, 10) || 0;
         
-        if (rawValue === '' || value === 0) {
+        if (truncatedValue === '' || (value === 0 && truncatedValue.length <= 2)) {
             setTime(prev => ({ ...prev, [unit]: '00' }));
         } else if (value >= 0 && value <= max) {
-            setTime(prev => ({ ...prev, [unit]: rawValue.padStart(2, '0') }));
+            setTime(prev => ({ ...prev, [unit]: value.toString().padStart(2, '0') }));
         }
     };
     
@@ -102,21 +132,18 @@ const Timer: React.FC = () => {
     const timeDisplayClass = `font-mono text-6xl sm:text-8xl md:text-9xl font-bold text-red-500 tracking-widest flex items-center transition-opacity duration-300`;
     const glowingTextStyle = { textShadow: '0 0 4px #ef4444, 0 0 8px #ef4444, 0 0 16px #ef4444' };
     const colonClass = 'transition-opacity duration-300 ' + (timeLeft % 2 === 0 ? 'opacity-100' : 'opacity-50');
-    const finishedClass = status === 'finished' ? 'animate-pulse' : '';
-
-    const Button = ({ onClick, children, className, ...props }: React.ComponentProps<'button'>) => (
-        <button
-            onClick={onClick}
-            className={`px-6 py-2 text-white font-semibold rounded-lg shadow-md focus:outline-none focus:ring-2 focus:ring-opacity-75 transition-all duration-200 ${className}`}
-            style={{ textShadow: '0 0 2px #fff' }}
-            {...props}>
-            {children}
-        </button>
-    );
+    
+    // Efecto visual intenso cuando termina
+    const finishedClass = status === 'finished' ? 'animate-pulse scale-110' : '';
+    const containerClass = `bg-black/50 backdrop-blur-sm p-6 sm:p-8 md:p-10 rounded-2xl shadow-2xl border transition-all duration-300 ${
+        status === 'finished' 
+            ? 'border-red-500 shadow-red-500/50 bg-red-900/20' 
+            : 'border-red-500/20 shadow-red-500/10'
+    } ${finishedClass}`;
 
     return (
         <div className="flex flex-col items-center gap-8">
-            <div className={`bg-black/50 backdrop-blur-sm p-6 sm:p-8 md:p-10 rounded-2xl shadow-2xl shadow-red-500/10 border border-red-500/20 ${finishedClass}`}>
+            <div className={containerClass}>
                 <div className={timeDisplayClass} style={glowingTextStyle}>
                     {showInputs ? (
                         <>
@@ -153,6 +180,11 @@ const Timer: React.FC = () => {
                             Reiniciar
                         </Button>
                     </>
+                )}
+                {status === 'finished' && (
+                    <Button onClick={handleReset} className="bg-red-600 animate-bounce hover:bg-red-700 focus:ring-red-500 px-10 py-4 text-xl" aria-label="Stop alarm">
+                        DETENER ALARMA
+                    </Button>
                 )}
             </div>
         </div>
